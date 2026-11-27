@@ -4,12 +4,14 @@ import { humanize, parseApiDate } from "./format";
 /** Assignment duties the API accepts, in the roster's role vocabulary. */
 export const DUTY_LABEL: Record<string, AgentRole> = {
   field_agent: "Field Agent",
+  state_supervisor: "State Supervisor",
   lga_supervisor: "LGA Supervisor",
   ward_coordinator: "Ward Coordinator",
 };
 
 export const DUTY_CODE: Record<AgentRole, string> = {
   "Field Agent": "field_agent",
+  "State Supervisor": "state_supervisor",
   "LGA Supervisor": "lga_supervisor",
   "Ward Coordinator": "ward_coordinator",
 };

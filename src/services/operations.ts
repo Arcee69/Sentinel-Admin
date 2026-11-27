@@ -3,7 +3,8 @@ import { API } from "./api";
 import { getAllPages, getMethod, postMethod } from "./requests";
 
 export type ApiTaskStatus = "open" | "in_progress" | "completed" | "cancelled";
-export type ApiPriority = "high" | "medium" | "low";
+/** Task priorities the API accepts (verified against the live API 2026-11-27). */
+export type ApiPriority = "urgent" | "high" | "normal" | "low";
 export type ApiTaskCategory = "opinion_poll" | "election_report" | "incident_report";
 
 export interface ApiTask {

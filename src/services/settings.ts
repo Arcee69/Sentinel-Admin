@@ -48,7 +48,13 @@ export const settingsApi = {
     getAllPages<Campaign>(API.organization.campaigns(organizationId)),
   createCampaign: (
     organizationId: string,
-    payload: CampaignFields & { slug: string; geography_version_id: string; scope_unit_ids: string[] },
+    payload: CampaignFields & {
+      slug: string;
+      geography_version_id: string;
+      scope_unit_ids: string[];
+      /** Assign the organization's agents whose home unit is inside the scope. */
+      link_eligible_agents?: boolean;
+    },
   ) => postMethod<Campaign>(API.organization.campaigns(organizationId), payload),
   /** Scope isn't editable here; it's fixed when the campaign is created. */
   updateCampaign: (campaignId: string, payload: CampaignFields & { expected_revision: number }) =>

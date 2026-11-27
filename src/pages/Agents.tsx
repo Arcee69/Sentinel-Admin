@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useQueries } from "@tanstack/react-query";
-import { ChevronRight, Network, Plus, Search, Users } from "lucide-react";
+import { ChevronRight, Network, Plus, Search, Upload, Users } from "lucide-react";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Panel } from "../components/ui/Panel";
 import { Badge, type BadgeTone } from "../components/ui/Badge";
@@ -12,11 +12,11 @@ import { Meter } from "../components/ui/Meter";
 import { Input } from "../components/ui/Field";
 import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { ErrorState, LoadingRows } from "../components/ui/AsyncState";
-import { type AgentRole, type AgentStatus } from "../lib/data";
+import { type AgentStatus } from "../lib/data";
 import { AddAgentModal } from "../components/AddAgentModal";
-import { InvitationCodeDialog } from "../components/InvitationCodeDialog";
+import { BulkUploadAgentsModal } from "../components/BulkUploadAgentsModal";
 import { useFilters } from "../context/FilterContext";
-import { useCampaignRoster, type AgentInvitation } from "../hooks/api/useAgents";
+import { useCampaignRoster } from "../hooks/api/useAgents";
 import { GEO_STALE, unitsKey, useGeoUnits } from "../hooks/api/useGeography";
 import { geographyApi } from "../services/geography";
 import { cn } from "../lib/cn";
@@ -34,10 +34,7 @@ export default function Agents() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("All");
   const [openState, setOpenState] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const [invited, setInvited] = useState<{
-    invitation: AgentInvitation;
-    duty: AgentRole | "";
-  } | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const navigate = useNavigate();
   const { apiCampaign, stateUnits, scopeUnit, scopeLabel } = useFilters();
   const { roster: campaignRoster, isLoading, error, refetch } = useCampaignRoster(apiCampaign?.id);
@@ -85,10 +82,16 @@ export default function Agents() {
         title="Agents & Structure"
         subtitle={`${roster.length} agent${roster.length === 1 ? "" : "s"} across ${scopeLabel}`}
         actions={
-          <Button variant="primary" onClick={() => setAddOpen(true)}>
-            <Plus className="h-4 w-4" />
-            Add Agent
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => setBulkOpen(true)}>
+              <Upload className="h-4 w-4" />
+              Bulk Upload
+            </Button>
+            <Button variant="primary" onClick={() => setAddOpen(true)}>
+              <Plus className="h-4 w-4" />
+              Add Agent
+            </Button>
+          </>
         }
       />
 
@@ -253,21 +256,28 @@ export default function Agents() {
       <AddAgentModal
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        onCreate={(invitation, duty) => {
-          setInvited({ invitation, duty });
-          toast.success(`Invitation created for ${invitation.name}.`);
-        }}
+        onCreate={(invitation) =>
+          toast.success("Agent created successfully.", {
+            description: `An email invite has been sent to ${invitation.name} (${invitation.email}) to access their account.`,
+          })
+        }
       />
 
-      <InvitationCodeDialog invitation={invited?.invitation ?? null} onClose={() => setInvited(null)}>
-        {invited?.duty && (
-          <p className="text-[11px] text-muted-foreground">
-            Planned duty: <span className="font-medium text-foreground">{invited.duty}</span> — set
-            it when you assign {invited.invitation.name.split(" ")[0]} to a campaign after they
-            accept.
-          </p>
-        )}
-      </InvitationCodeDialog>
+      <BulkUploadAgentsModal
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        onUploaded={(count) =>
+          toast.success(
+            count === 1 ? "Agent created successfully." : `${count} agents created successfully.`,
+            {
+              description:
+                count === 1
+                  ? "An email invite has been sent to the agent to access their account."
+                  : "Email invites have been sent to the agents to access their accounts.",
+            },
+          )
+        }
+      />
     </>
   );
 }

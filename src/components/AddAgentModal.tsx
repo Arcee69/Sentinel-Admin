@@ -12,17 +12,7 @@ import { useInviteAgent, type AgentInvitation } from "../hooks/api/useAgents";
 import { AGENT_ROLES, type AgentRole } from "../lib/data";
 import { errorMessage, toApiError } from "../services/errors";
 import { cn } from "../lib/cn";
-
-/** Accepts 0803… / +234803… / 234803…, ignoring spaces, dashes and brackets. */
-const PHONE_RE = /^(?:\+?234|0)[789]\d{9}$/;
-const stripPhone = (v: string) => v.replace(/[\s()-]/g, "");
-/** The API stores phones in international form, e.g. +2348031234567. */
-const toE164 = (v: string) => {
-  const p = stripPhone(v);
-  if (p.startsWith("+")) return p;
-  if (p.startsWith("234")) return `+${p}`;
-  return `+234${p.slice(1)}`;
-};
+import { isNigerianPhone, toE164 } from "../lib/phone";
 
 const schema = Yup.object({
   name: Yup.string()
@@ -37,11 +27,13 @@ const schema = Yup.object({
   phone: Yup.string()
     .required("Phone number is required.")
     .test("ng-phone", "Enter a valid Nigerian phone number.", (v) =>
-      v ? PHONE_RE.test(stripPhone(v)) : false,
+      v ? isNigerianPhone(v) : false,
     ),
   role: Yup.string().oneOf(["", ...AGENT_ROLES], "Select a role."),
   state: Yup.string().required("Select a state."),
   lga: Yup.string().required("Select an LGA."),
+  ward: Yup.string(),
+  pollingUnit: Yup.string(),
 });
 
 /** API field → form field, for placing 422 messages. */
@@ -49,7 +41,6 @@ const FIELD_FOR: Record<string, string> = {
   name: "name",
   email: "email",
   phone: "phone",
-  home_geographic_unit_id: "lga",
 };
 
 interface Props {
@@ -77,9 +68,15 @@ export function AddAgentModal({ open, onClose, onCreate }: Props) {
       role: "" as AgentRole | "",
       state: defaultState,
       lga: "",
+      ward: "",
+      pollingUnit: "",
     },
     validationSchema: schema,
     onSubmit: async (values, helpers) => {
+      // Ward and polling unit are optional: home the agent on the most
+      // specific unit chosen, and place location errors on that field.
+      const homeField = values.pollingUnit ? "pollingUnit" : values.ward ? "ward" : "lga";
+      const fieldFor: Record<string, string> = { ...FIELD_FOR, home_geographic_unit_id: homeField };
       try {
         const invitation = await invite.mutateAsync({
           name: values.name.trim(),
@@ -87,17 +84,19 @@ export function AddAgentModal({ open, onClose, onCreate }: Props) {
           role: "agent",
           phone: toE164(values.phone),
           geography_version_id: versionId!,
-          home_geographic_unit_id: values.lga,
+          home_geographic_unit_id: values[homeField],
+          // Accepting the invite then also assigns them to this campaign.
+          campaign_id: apiCampaign?.id,
         });
         onCreate(invitation, values.role);
         helpers.resetForm();
         onClose();
       } catch (err) {
         const e = toApiError(err);
-        const placed = Object.entries(e.fieldErrors).filter(([k]) => FIELD_FOR[k]);
+        const placed = Object.entries(e.fieldErrors).filter(([k]) => fieldFor[k]);
         if (e.isValidation && placed.length) {
-          for (const [k, msg] of placed) helpers.setFieldError(FIELD_FOR[k], msg);
-          helpers.setTouched(Object.fromEntries(placed.map(([k]) => [FIELD_FOR[k], true])), false);
+          for (const [k, msg] of placed) helpers.setFieldError(fieldFor[k], msg);
+          helpers.setTouched(Object.fromEntries(placed.map(([k]) => [fieldFor[k], true])), false);
         } else {
           helpers.setStatus(errorMessage(e));
         }
@@ -113,6 +112,10 @@ export function AddAgentModal({ open, onClose, onCreate }: Props) {
 
   const lgaQuery = useGeoUnits(formik.values.state ? versionId : undefined, formik.values.state);
   const lgas = formik.values.state ? lgaQuery.data : undefined;
+  const wardQuery = useGeoUnits(formik.values.lga ? versionId : undefined, formik.values.lga);
+  const wards = formik.values.lga ? wardQuery.data : undefined;
+  const puQuery = useGeoUnits(formik.values.ward ? versionId : undefined, formik.values.ward);
+  const pollingUnits = formik.values.ward ? puQuery.data : undefined;
 
   function fieldError(name: keyof typeof formik.values) {
     return formik.touched[name] && formik.errors[name] ? formik.errors[name] : undefined;
@@ -123,7 +126,7 @@ export function AddAgentModal({ open, onClose, onCreate }: Props) {
       open={open}
       onClose={onClose}
       title="Add Agent"
-      description="Invite a field agent. They join once they accept the invitation."
+      description="Add a field agent. They receive an email invite to access their account."
       icon={<UserPlus className="h-4.5 w-4.5" />}
       footer={
         <div className="flex justify-end gap-2">
@@ -237,8 +240,10 @@ export function AddAgentModal({ open, onClose, onCreate }: Props) {
                 onBlur={formik.handleBlur}
                 onChange={(e) => {
                   formik.setFieldValue("state", e.target.value);
-                  // The previous LGA belongs to the old state.
+                  // The previous LGA, ward and polling unit belong to the old state.
                   formik.setFieldValue("lga", "");
+                  formik.setFieldValue("ward", "");
+                  formik.setFieldValue("pollingUnit", "");
                 }}
                 aria-invalid={!!fieldError("state")}
                 className={cn("h-10 w-full", fieldError("state") && "border-destructive/60")}
@@ -258,7 +263,11 @@ export function AddAgentModal({ open, onClose, onCreate }: Props) {
                 name="lga"
                 disabled={!lgas}
                 value={formik.values.lga}
-                onChange={formik.handleChange}
+                onChange={(e) => {
+                  formik.setFieldValue("lga", e.target.value);
+                  formik.setFieldValue("ward", "");
+                  formik.setFieldValue("pollingUnit", "");
+                }}
                 onBlur={formik.handleBlur}
                 aria-invalid={!!fieldError("lga")}
                 className={cn(
@@ -277,6 +286,69 @@ export function AddAgentModal({ open, onClose, onCreate }: Props) {
                 {lgas?.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name}
+                  </option>
+                ))}
+              </Select>
+            </FormRow>
+
+            <FormRow label="Ward (optional)" htmlFor="ward" error={fieldError("ward")}>
+              <Select
+                id="ward"
+                name="ward"
+                disabled={!wards}
+                value={formik.values.ward}
+                onChange={(e) => {
+                  formik.setFieldValue("ward", e.target.value);
+                  formik.setFieldValue("pollingUnit", "");
+                }}
+                onBlur={formik.handleBlur}
+                aria-invalid={!!fieldError("ward")}
+                className={cn(
+                  "h-10 w-full",
+                  fieldError("ward") && "border-destructive/60",
+                  !wards && "opacity-60",
+                )}
+              >
+                <option value="">
+                  {wards
+                    ? "Select a ward…"
+                    : formik.values.lga && wardQuery.isLoading
+                      ? "Loading wards…"
+                      : "Pick an LGA first"}
+                </option>
+                {wards?.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </Select>
+            </FormRow>
+
+            <FormRow label="Polling unit (optional)" htmlFor="pollingUnit" error={fieldError("pollingUnit")}>
+              <Select
+                id="pollingUnit"
+                name="pollingUnit"
+                disabled={!pollingUnits}
+                value={formik.values.pollingUnit}
+                onChange={formik.handleChange}
+                onBlur={formik.handleBlur}
+                aria-invalid={!!fieldError("pollingUnit")}
+                className={cn(
+                  "h-10 w-full",
+                  fieldError("pollingUnit") && "border-destructive/60",
+                  !pollingUnits && "opacity-60",
+                )}
+              >
+                <option value="">
+                  {pollingUnits
+                    ? "Select a polling unit…"
+                    : formik.values.ward && puQuery.isLoading
+                      ? "Loading polling units…"
+                      : "Pick a ward first"}
+                </option>
+                {pollingUnits?.map((pu) => (
+                  <option key={pu.id} value={pu.id}>
+                    {pu.official_code ? `${pu.official_code} · ${pu.name}` : pu.name}
                   </option>
                 ))}
               </Select>

@@ -13,15 +13,17 @@ export const STATUS_LABEL: Record<ApiTaskStatus, BoardStatus> = {
   cancelled: "Cancelled",
 };
 
+/** The board has three levels, so the API's "urgent" shows as High. */
 export const PRIORITY_LABEL: Record<ApiPriority, Priority> = {
+  urgent: "High",
   high: "High",
-  medium: "Medium",
+  normal: "Medium",
   low: "Low",
 };
 
 export const PRIORITY_CODE: Record<Priority, ApiPriority> = {
   High: "high",
-  Medium: "medium",
+  Medium: "normal",
   Low: "low",
 };
 

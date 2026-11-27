@@ -21,6 +21,16 @@ export function useMemberships(organizationId: string | undefined, enabled = tru
   });
 }
 
+/** The organization's agent profiles, e.g. for each agent's home unit. */
+export function useOrganizationAgents(organizationId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ["organization", organizationId, "agents"],
+    queryFn: () => organizationApi.agents(organizationId!),
+    enabled: !!organizationId && enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
 /**
  * Resolves a membership ID to a display name. Memberships carry no names,
  * so names come from the agent roster and the signed-in user; anyone else

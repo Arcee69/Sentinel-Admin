@@ -10,11 +10,15 @@ import { Modal } from "../ui/Modal";
 import { Input, Select } from "../ui/Field";
 import { LoadingRows } from "../ui/AsyncState";
 import { FormRow } from "./FormRow";
-import { SETUP_STATUSES } from "./model";
+import { CAMPAIGN_OFFICES, SETUP_STATUSES } from "./model";
 import { useFilters } from "../../context/FilterContext";
 import { useAuth } from "../../context/AuthContext";
 import { useSaveCampaign } from "../../hooks/api/useSettings";
-import { useUnitNames } from "../../hooks/useUnitNames";
+import {
+  useCampaignStates,
+  useGeographyStates,
+  useLatestGeography,
+} from "../../hooks/api/useGeography";
 import { errorMessage, toApiError } from "../../services/errors";
 import type { Campaign } from "../../services/settings";
 import { cn } from "../../lib/cn";
@@ -113,18 +117,27 @@ interface Props {
 }
 
 export function CampaignSetup({ campaigns, isLoading, isAdmin, className }: Props) {
-  const { apiCampaign, campaigns: workspace, setCampaign, stateUnits, rootUnits } = useFilters();
+  const { apiCampaign, rootUnits } = useFilters();
+  // New campaigns go on the newest published geography (the imported INEC
+  // catalog), whatever the active campaign uses; scope offers its states.
+  const latestGeography = useLatestGeography();
+  const newGeographyId = latestGeography.data?.id ?? apiCampaign?.geography_version_id;
+  const newGeography = useGeographyStates(newGeographyId);
+  const scopeStates = newGeography.data?.states ?? [];
+  const scopeRoots = newGeography.data?.roots ?? [];
+  // Names for the campaign list, across both geographies.
+  const allStates = [...(useCampaignStates(apiCampaign).data?.allStates ?? []), ...scopeStates];
   const { activeOrganization } = useAuth();
   const save = useSaveCampaign(activeOrganization?.organization.id);
-  const unitName = useUnitNames();
   // `null` = closed, "new" = create, otherwise the record being edited.
   const [editing, setEditing] = useState<Campaign | "new" | null>(null);
   const current = editing === "new" ? undefined : (editing ?? undefined);
 
-  const rootIds = new Set(rootUnits.map((r) => r.id));
+  const rootIds = new Set([...rootUnits, ...scopeRoots].map((r) => r.id));
+  const stateNames = new Map(allStates.map((s) => [s.id, s.name]));
   const scopeLabel = (c: Campaign) => {
     if (c.scope_unit_ids.some((id) => rootIds.has(id))) return "National";
-    const names = c.scope_unit_ids.map((id) => unitName(id)).filter(Boolean);
+    const names = c.scope_unit_ids.map((id) => stateNames.get(id)).filter(Boolean);
     if (names.length === c.scope_unit_ids.length && names.length <= 2) return `${names.join(", ")} only`;
     return `${c.scope_unit_ids.length} area${c.scope_unit_ids.length === 1 ? "" : "s"}`;
   };
@@ -156,9 +169,9 @@ export function CampaignSetup({ campaigns, isLoading, isAdmin, className }: Prop
             kind: "create",
             fields,
             slug: slugFor(values.name),
-            // New campaigns use the geography the current one is built on.
-            geographyVersionId: apiCampaign!.geography_version_id,
-            scopeUnitIds: values.scope ? [values.scope] : rootUnits.map((r) => r.id),
+            // The newest published geography; agents homed in scope are linked.
+            geographyVersionId: newGeographyId!,
+            scopeUnitIds: values.scope ? [values.scope] : scopeRoots.map((r) => r.id),
           });
         }
         toast.success("Campaign saved");
@@ -206,8 +219,6 @@ export function CampaignSetup({ campaigns, isLoading, isAdmin, className }: Prop
         <ul className="divide-y divide-border">
           {campaigns.map((c) => {
             const commanding = c.id === apiCampaign?.id;
-            // Only campaigns this account can open in the back office can be activated.
-            const switchable = workspace.some((k) => k.id === c.id);
             const meta = [c.party, c.cycle, c.office, c.candidate, scopeLabel(c)].filter(Boolean);
 
             return (
@@ -228,26 +239,12 @@ export function CampaignSetup({ campaigns, isLoading, isAdmin, className }: Prop
                   <p className="mt-0.5 text-[11px] text-muted-foreground">{meta.join(" · ")}</p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {isAdmin && (
-                    <Button size="sm" variant="outline" onClick={() => setEditing(c)}>
-                      <Pencil className="h-3.5 w-3.5" />
-                      Edit
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant={commanding ? "outline" : "subtle"}
-                    disabled={commanding || !switchable}
-                    title={switchable ? undefined : "You don't have back-office access to this campaign"}
-                    onClick={() => {
-                      setCampaign(c.id);
-                      toast.success(`Switched command to "${c.name}".`);
-                    }}
-                  >
-                    {commanding ? "Current" : "Activate"}
+                {isAdmin && (
+                  <Button size="sm" variant="outline" onClick={() => setEditing(c)}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit
                   </Button>
-                </div>
+                )}
               </li>
             );
           })}
@@ -329,13 +326,25 @@ export function CampaignSetup({ campaigns, isLoading, isAdmin, className }: Prop
           </FormRow>
 
           <FormRow label="Office" htmlFor="cs-office" error={fieldError("office")}>
-            <Input
+            <Select
               id="cs-office"
               name="office"
-              placeholder="e.g. Governor"
               value={formik.values.office}
               onChange={formik.handleChange}
-            />
+              className="h-10 w-full"
+            >
+              <option value="">Select office</option>
+              {/* Keep a legacy value visible when editing an older campaign. */}
+              {formik.values.office &&
+                !(CAMPAIGN_OFFICES as readonly string[]).includes(formik.values.office) && (
+                  <option value={formik.values.office}>{formik.values.office}</option>
+                )}
+              {CAMPAIGN_OFFICES.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </Select>
           </FormRow>
 
           <FormRow label="Cycle *" htmlFor="cs-cycle" error={fieldError("cycle")}>
@@ -369,7 +378,7 @@ export function CampaignSetup({ campaigns, isLoading, isAdmin, className }: Prop
                 className="h-10 w-full"
               >
                 <option value={NATIONAL}>National</option>
-                {stateUnits.map((s) => (
+                {scopeStates.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>

@@ -9,30 +9,17 @@ import { Modal } from "../ui/Modal";
 import { Input, Select } from "../ui/Field";
 import { ErrorState, LoadingRows } from "../ui/AsyncState";
 import { FormRow } from "./FormRow";
-import { InvitationCodeDialog, type CreatedInvitation } from "../InvitationCodeDialog";
 import { useAuth } from "../../context/AuthContext";
 import { useFilters } from "../../context/FilterContext";
-import { useMemberships } from "../../hooks/api/usePeople";
-import { useInviteAgent } from "../../hooks/api/useAgents";
-import {
-  useGeographicGrants,
-  useSetGrant,
-  useUpdateMembership,
-} from "../../hooks/api/useSettings";
+import { useMemberships, useOrganizationAgents } from "../../hooks/api/usePeople";
+import { useInviteAgent, type AgentInvitation } from "../../hooks/api/useAgents";
+import { useGeographicGrants } from "../../hooks/api/useSettings";
 import { errorMessage, toApiError } from "../../services/errors";
 import { cn } from "../../lib/cn";
+import { isNigerianPhone, toE164 } from "../../lib/phone";
 
-/** Accepts 0803… / +234803… / 234803…, ignoring spaces, dashes and brackets. */
-const PHONE_RE = /^(?:\+?234|0)[789]\d{9}$/;
-const stripPhone = (v: string) => v.replace(/[\s()-]/g, "");
-const toE164 = (v: string) => {
-  const p = stripPhone(v);
-  if (p.startsWith("+")) return p;
-  if (p.startsWith("234")) return `+${p}`;
-  return `+234${p.slice(1)}`;
-};
 
-/** Organization roles the API accepts, with their display labels. */
+/** Organization roles, with their display labels. */
 const ROLES = [
   { value: "admin", label: "Administrator" },
   { value: "manager", label: "Campaign Manager" },
@@ -43,6 +30,8 @@ const ROLES = [
 /** Staff (not agents) are invited from here; agents come from Agents & Structure. */
 const INVITE_ROLES = ROLES.filter((r) => r.value === "manager" || r.value === "observer");
 
+const roleLabel = (role: string) => ROLES.find((r) => r.value === role)?.label ?? role;
+
 const lastLogin = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString() : "—";
 
@@ -52,10 +41,8 @@ export function UsersPanel() {
   const organizationId = activeOrganization?.organization.id;
   const membershipsQuery = useMemberships(organizationId);
   const grantsQuery = useGeographicGrants(apiCampaign?.id);
-  const updateMembership = useUpdateMembership(organizationId);
-  const setGrant = useSetGrant(apiCampaign?.id);
+  const agentsQuery = useOrganizationAgents(organizationId);
   const [adding, setAdding] = useState(false);
-  const [invited, setInvited] = useState<CreatedInvitation | null>(null);
 
   const memberships = useMemo(() => membershipsQuery.data ?? [], [membershipsQuery.data]);
 
@@ -77,42 +64,36 @@ export function UsersPanel() {
     return map;
   }, [memberships, apiUser, activeOrganization]);
 
-  /** Active grant IDs and the state they point at, per membership. */
-  const grantsByMember = useMemo(() => {
-    const map = new Map<string, { ids: string[]; unitId: string }>();
+  /** The unit each member's active grant points at. */
+  const grantByMember = useMemo(() => {
+    const map = new Map<string, string>();
     for (const g of grantsQuery.data ?? []) {
-      if (g.revoked_at) continue;
-      const entry = map.get(g.membership_id) ?? { ids: [], unitId: g.geographic_unit_id };
-      entry.ids.push(g.id);
-      map.set(g.membership_id, entry);
+      if (!g.revoked_at && !map.has(g.membership_id)) map.set(g.membership_id, g.geographic_unit_id);
     }
     return map;
   }, [grantsQuery.data]);
 
-  function changeRole(membershipId: string, role: string, status: string) {
-    updateMembership.mutate(
-      { membershipId, role, status },
-      {
-        onSuccess: () => toast.success("Access updated"),
-        onError: (err) => toast.error(errorMessage(err)),
-      },
-    );
-  }
+  const stateNames = useMemo(() => new Map(stateUnits.map((s) => [s.id, s.name])), [stateUnits]);
 
-  function changeState(membershipId: string, unitId: string | null) {
-    setGrant.mutate(
-      { membershipId, current: grantsByMember.get(membershipId)?.ids ?? [], unitId },
-      {
-        onSuccess: () => toast.success("State scope updated"),
-        onError: (err) => toast.error(errorMessage(err)),
-      },
-    );
-  }
+  /**
+   * Agents' home state, used when they have no grant. Home units below state
+   * level can't be placed without walking the hierarchy, so they're left out.
+   */
+  const homeStateByMember = useMemo(() => {
+    const states = new Set(stateUnits.map((s) => s.id));
+    const map = new Map<string, string>();
+    for (const a of agentsQuery.data ?? []) {
+      if (a.home_geographic_unit_id && states.has(a.home_geographic_unit_id)) {
+        map.set(a.membership_id, a.home_geographic_unit_id);
+      }
+    }
+    return map;
+  }, [agentsQuery.data, stateUnits]);
 
   return (
     <Panel
       title="Admins & Users"
-      subtitle="Assign roles and state scope"
+      subtitle="Roles and state scope"
       icon={<Users className="h-4 w-4" />}
       action={
         <Button size="sm" variant="primary" onClick={() => setAdding(true)} disabled={!apiCampaign}>
@@ -142,10 +123,9 @@ export function UsersPanel() {
               {memberships.map((m) => {
                 const person = people.get(m.id);
                 const self = m.id === activeOrganization?.membership.id;
-                const grant = grantsByMember.get(m.id);
-                const busy =
-                  (updateMembership.isPending && updateMembership.variables?.membershipId === m.id) ||
-                  (setGrant.isPending && setGrant.variables?.membershipId === m.id);
+                const grantUnit = grantByMember.get(m.id);
+                const stateId = grantUnit ?? homeStateByMember.get(m.id);
+                const stateName = stateId ? stateNames.get(stateId) : undefined;
                 return (
                   <tr key={m.id} className="transition-colors hover:bg-secondary/30">
                     <td className="px-4 py-2 font-medium sm:px-5">
@@ -155,38 +135,12 @@ export function UsersPanel() {
                       {self && <span className="ml-1.5 text-[10px] text-muted-foreground">(you)</span>}
                     </td>
                     <td className="px-3 py-2 text-xs text-muted-foreground">{person?.email ?? "—"}</td>
-                    <td className="px-3 py-2">
-                      <Select
-                        aria-label={`Role for ${person?.name ?? "member"}`}
-                        className="h-8 w-44 text-xs"
-                        value={m.role}
-                        // Changing your own role could lock you out of this page.
-                        disabled={self || busy}
-                        title={self ? "You can't change your own role" : undefined}
-                        onChange={(e) => changeRole(m.id, e.target.value, m.status)}
-                      >
-                        {ROLES.map((r) => (
-                          <option key={r.value} value={r.value}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </Select>
-                    </td>
-                    <td className="px-3 py-2">
-                      <Select
-                        aria-label={`State for ${person?.name ?? "member"}`}
-                        className="h-8 w-36 text-xs"
-                        value={grant?.unitId ?? ""}
-                        disabled={busy || !apiCampaign}
-                        onChange={(e) => changeState(m.id, e.target.value || null)}
-                      >
-                        <option value="">All / none</option>
-                        {stateUnits.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
-                      </Select>
+                    <td className="px-3 py-2 text-xs">{roleLabel(m.role)}</td>
+                    <td
+                      className="px-3 py-2 text-xs"
+                      title={!grantUnit && stateName ? "Home state from their agent profile" : undefined}
+                    >
+                      {stateName ?? <span className="text-muted-foreground">—</span>}
                     </td>
                     <td className="px-3 py-2 text-xs text-muted-foreground sm:pr-5">
                       {lastLogin(person?.lastLoginAt)}
@@ -202,17 +156,12 @@ export function UsersPanel() {
       <AddUserModal
         open={adding}
         onClose={() => setAdding(false)}
-        onCreate={(invitation) => {
-          setInvited(invitation);
-          toast.success(`Invitation created for ${invitation.name}.`);
-        }}
+        onCreate={(invitation) =>
+          toast.success("User created successfully.", {
+            description: `An email invite has been sent to ${invitation.name} (${invitation.email}) to access their account.`,
+          })
+        }
       />
-      <InvitationCodeDialog invitation={invited} onClose={() => setInvited(null)}>
-        <p className="text-[11px] text-muted-foreground">
-          They join {apiCampaign?.name ?? "this campaign"} once they accept; set their state scope
-          here afterwards.
-        </p>
-      </InvitationCodeDialog>
     </Panel>
   );
 }
@@ -231,7 +180,7 @@ function AddUserModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreate: (invitation: CreatedInvitation) => void;
+  onCreate: (invitation: AgentInvitation) => void;
 }) {
   const { activeOrganization } = useAuth();
   const { apiCampaign } = useFilters();
@@ -243,7 +192,7 @@ function AddUserModal({
       fullName: Yup.string().trim().required("Full name is required."),
       email: Yup.string().trim().email("Enter a valid email address.").required("Email is required."),
       phone: Yup.string().test("ng-phone", "Enter a valid Nigerian phone number.", (v) =>
-        v ? PHONE_RE.test(stripPhone(v)) : true,
+        v ? isNigerianPhone(v) : true,
       ),
       role: Yup.string()
         .oneOf(INVITE_ROLES.map((r) => r.value))
@@ -292,7 +241,7 @@ function AddUserModal({
       open={open}
       onClose={close}
       title="Add user"
-      description={`Invite a manager or observer to ${apiCampaign?.name ?? "this campaign"}. They set their own password when they accept.`}
+      description={`Invite a manager or observer to ${apiCampaign?.name ?? "this campaign"}. They receive an email invite to access their account.`}
       icon={<UserPlus className="h-4.5 w-4.5" />}
       footer={
         <div className="flex justify-end gap-2">

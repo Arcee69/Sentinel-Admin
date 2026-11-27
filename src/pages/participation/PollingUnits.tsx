@@ -3,16 +3,17 @@ import { toast } from "sonner";
 import { Panel } from "../../components/ui/Panel";
 import { Button } from "../../components/ui/Button";
 import { Input, Select } from "../../components/ui/Field";
-import { LoadingRows } from "../../components/ui/AsyncState";
+import { ErrorState, LoadingRows } from "../../components/ui/AsyncState";
 import { ReasonDialog } from "../../components/ui/ReasonDialog";
 import { ParticipationShell } from "../../components/participation/ParticipationShell";
 import { ParticipationEmpty } from "../../components/participation/ParticipationKpi";
 import { ProvenanceTag, StatusPill } from "../../components/participation/Tags";
 import { useAuth } from "../../context/AuthContext";
 import {
-  usePollingUnitRows,
+  useCatalogUnits,
+  usePollingUnitCatalog,
   useReviewReport,
-  type PollingUnitRow,
+  type CatalogPollingUnitRow,
 } from "../../hooks/api/useParticipation";
 import {
   accreditationRateOf,
@@ -25,6 +26,8 @@ import { errorMessage, toApiError } from "../../services/errors";
 import type { ParticipationReport, ReviewAction } from "../../services/participation";
 
 const ROW_LIMIT = 300;
+
+const LEVEL_LABEL = { state: "State", lga: "LGA", ward: "Ward" } as const;
 
 const REVIEW_COPY: Record<
   ReviewAction,
@@ -42,18 +45,41 @@ const REVIEW_COPY: Record<
 };
 
 /**
- * Register baseline, agent reports and the verification chain per polling unit.
+ * The campaign's polling-unit catalog with agent reports and the verification
+ * chain per unit.
  *
+ * The catalog is hierarchical, so a unit list needs State, then LGA, then Ward
+ * (one request per level). Units without register totals are still listed.
  * Reports are captured by agents in the field app; the back office reviews
- * them here. The baseline is never edited — a mismatch raises a discrepancy.
+ * them here.
  */
 export default function PollingUnits() {
   const { access } = useAuth();
-  const { rows: allRows, isLoading } = usePollingUnitRows();
   const review = useReviewReport();
+  // Unit IDs at each level.
   const [filters, setFilters] = useState({ state: "", lga: "", ward: "", search: "" });
+
+  const states = useCatalogUnits(null);
+  const lgas = useCatalogUnits(filters.state || null, !!filters.state);
+  const wards = useCatalogUnits(filters.lga || null, !!filters.lga);
+  const levels = { state: states, lga: lgas, ward: wards };
+  const nameOf = (key: "state" | "lga" | "ward") =>
+    levels[key].data?.find((u) => u.geographic_unit_id === filters[key])?.name ?? "";
+
+  const {
+    rows: allRows,
+    isLoading,
+    error,
+    refetch,
+  } = usePollingUnitCatalog(filters.ward || null, {
+    state: nameOf("state"),
+    lga: nameOf("lga"),
+    ward: nameOf("ward"),
+  });
+  const catalogTotal = (states.data ?? []).reduce((n, u) => n + (u.catalog_polling_units ?? 0), 0);
+
   const [pending, setPending] = useState<{
-    row: PollingUnitRow;
+    row: CatalogPollingUnitRow;
     report: ParticipationReport;
     action: ReviewAction;
   } | null>(null);
@@ -64,28 +90,9 @@ export default function PollingUnits() {
   const rows = useMemo(() => {
     const q = filters.search.trim().toLowerCase();
     return allRows.filter(
-      (r) =>
-        (!filters.state || r.state === filters.state) &&
-        (!filters.lga || r.lga === filters.lga) &&
-        (!filters.ward || r.ward === filters.ward) &&
-        (!q || r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)),
+      (r) => !q || r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q),
     );
-  }, [allRows, filters]);
-
-  /** Options for one level, narrowed by the levels above it. */
-  const optionsFor = (key: "state" | "lga" | "ward") =>
-    [
-      ...new Set(
-        allRows
-          .filter(
-            (r) =>
-              (!filters.state || r.state === filters.state) &&
-              (!filters.lga || r.lga === filters.lga),
-          )
-          .map((r) => r[key])
-          .filter(Boolean),
-      ),
-    ].sort();
+  }, [allRows, filters.search]);
 
   function confirmReview(reason: string) {
     if (!pending) return;
@@ -117,10 +124,12 @@ export default function PollingUnits() {
   return (
     <ParticipationShell
       title="Polling Units"
-      subtitle="Register baseline · agent reports · verification chain"
+      subtitle="Polling unit catalog · agent reports · verification chain"
       actions={
         <span className="text-[11px] tabular-nums text-muted-foreground">
-          {formatCount(rows.length)} of {formatCount(allRows.length)} units
+          {filters.ward
+            ? `${formatCount(rows.length)} of ${formatCount(allRows.length)} units in ward`
+            : `${formatCount(catalogTotal)} units in campaign`}
         </span>
       }
     >
@@ -129,9 +138,11 @@ export default function PollingUnits() {
           {(["state", "lga", "ward"] as const).map((key) => (
             <Select
               key={key}
-              aria-label={key}
+              aria-label={LEVEL_LABEL[key]}
               className="w-full"
               value={filters[key]}
+              // Each level waits for the one above it.
+              disabled={key === "lga" ? !filters.state : key === "ward" ? !filters.lga : false}
               onChange={(e) =>
                 setFilters((f) => ({
                   ...f,
@@ -142,10 +153,14 @@ export default function PollingUnits() {
                 }))
               }
             >
-              <option value="">All {key.toUpperCase()}</option>
-              {optionsFor(key).map((v) => (
-                <option key={v} value={v}>
-                  {v}
+              <option value="">
+                {levels[key].isLoading && (key === "state" || filters[key === "lga" ? "state" : "lga"])
+                  ? `Loading ${LEVEL_LABEL[key]}s…`
+                  : `Select ${LEVEL_LABEL[key]}`}
+              </option>
+              {(levels[key].data ?? []).map((u) => (
+                <option key={u.geographic_unit_id} value={u.geographic_unit_id}>
+                  {u.name}
                 </option>
               ))}
             </Select>
@@ -159,7 +174,13 @@ export default function PollingUnits() {
       </Panel>
 
       <Panel title="Polling unit records">
-        {isLoading ? (
+        {states.error ? (
+          <ErrorState error={states.error} onRetry={() => states.refetch()} />
+        ) : !filters.ward ? (
+          <ParticipationEmpty message="Select a state, LGA and ward to list its polling units." />
+        ) : error ? (
+          <ErrorState error={error} onRetry={() => refetch()} />
+        ) : isLoading ? (
           <LoadingRows rows={4} padded={false} />
         ) : rows.length === 0 ? (
           <ParticipationEmpty message="No polling units match this filter." />
@@ -197,19 +218,25 @@ export default function PollingUnits() {
                       </td>
                       <td className="py-2 pr-3 text-right tabular-nums">
                         {formatCount(row.registered)}
-                        <div className="mt-0.5 flex justify-end">
-                          <ProvenanceTag value="inec_official" />
-                        </div>
+                        {row.registered != null && (
+                          <div className="mt-0.5 flex justify-end">
+                            <ProvenanceTag value="inec_official" />
+                          </div>
+                        )}
                       </td>
                       <td className="py-2 pr-3 text-right tabular-nums">{formatCount(accredited)}</td>
                       <td className="py-2 pr-3 text-right tabular-nums">
                         {formatCount(participating)}
                       </td>
                       <td className="py-2 pr-3 text-right tabular-nums">
-                        {formatPercent(accreditationRateOf(accredited ?? 0, row.registered))}
+                        {row.registered == null
+                          ? "—"
+                          : formatPercent(accreditationRateOf(accredited ?? 0, row.registered))}
                       </td>
                       <td className="py-2 pr-3 text-right tabular-nums">
-                        {formatPercent(participationRateOf(participating ?? 0, row.registered))}
+                        {row.registered == null
+                          ? "—"
+                          : formatPercent(participationRateOf(participating ?? 0, row.registered))}
                       </td>
                       <td className="py-2 pr-3">
                         <div className="flex flex-wrap gap-1">

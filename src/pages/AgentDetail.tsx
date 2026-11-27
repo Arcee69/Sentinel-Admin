@@ -41,15 +41,9 @@ import {
 } from "../lib/tasks";
 import { humanize, relativeTime } from "../lib/format";
 import { errorMessage, toApiError } from "../services/errors";
-import type { AgentStatus, Priority, ReportType, TaskCategory } from "../lib/data";
+import type { Priority, ReportType, TaskCategory } from "../lib/data";
 import type { ApiFieldReport } from "../services/operations";
 import { cn } from "../lib/cn";
-
-const STATUS_TONE: Record<AgentStatus, BadgeTone> = {
-  active: "success",
-  idle: "warning",
-  offline: "muted",
-};
 
 const PRIORITY_TONE: Record<Priority, BadgeTone> = {
   High: "destructive",
@@ -171,19 +165,14 @@ export default function AgentDetail() {
         title={name}
         subtitle={`${role} · ${location}`}
         actions={
-          <>
-            <Badge tone={STATUS_TONE[status]} dot>
-              {status}
-            </Badge>
-            <Button
-              variant="primary"
-              onClick={() => setAssignOpen(true)}
-              disabled={!access?.can_manage || !assignment || assignment.ends_at != null}
-            >
-              <Plus className="h-4 w-4" />
-              Assign Task
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            onClick={() => setAssignOpen(true)}
+            disabled={!access?.can_manage || !assignment || assignment.ends_at != null}
+          >
+            <Plus className="h-4 w-4" />
+            Assign Task
+          </Button>
         }
       />
 

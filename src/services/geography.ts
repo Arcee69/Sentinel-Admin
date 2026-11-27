@@ -12,7 +12,15 @@ export interface GeoUnit {
   name: string;
 }
 
+export interface GeographyVersion {
+  id: string;
+  name: string;
+  status: string;
+  published_at: string | null;
+}
+
 export const geographyApi = {
+  versions: () => getList<GeographyVersion>(API.geography.versions),
   /**
    * One level of the hierarchy. With no `parent_id` the API returns the
    * root units (the country); pass a unit's ID to list its children.

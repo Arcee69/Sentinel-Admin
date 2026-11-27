@@ -191,7 +191,8 @@ export function useNationalSummary() {
     return toLevelSummary({
       key: NATIONAL,
       label: "Nigeria",
-      eligiblePlaces: s.eligible_polling_places,
+      // Without a register, count the imported catalog's polling units.
+      eligiblePlaces: s.eligible_polling_places || s.catalog_polling_units || 0,
       registeredTotal: s.registered_total,
       accredited: s.accredited_persons,
       participating: s.participating_persons,
@@ -254,7 +255,7 @@ export function useLevelRows(
             state: context.state ?? (u.kind === "state" ? u.name : undefined),
             lga: context.lga ?? (u.kind === "lga" ? u.name : undefined),
             ward: u.kind === "ward" ? u.name : undefined,
-            eligiblePlaces: u.eligible_polling_places,
+            eligiblePlaces: u.eligible_polling_places || u.catalog_polling_units || 0,
             registeredTotal: u.registered_total,
             accredited: u.accredited_persons,
             participating: u.participating_persons,
@@ -349,6 +350,97 @@ export function usePollingUnitRows() {
   }, [entries, reports, qualityCases, lineage]);
 
   return { rows, isLoading };
+}
+
+/**
+ * Children of one unit in the campaign's geography catalog, from the
+ * participation aggregates: no parent gives the campaign's top-level states,
+ * then LGAs, wards and finally polling units. One request per level opened;
+ * the full polling-unit catalog is never loaded.
+ */
+export function useCatalogUnits(parentUnitId: string | null, enabled = true) {
+  const { apiCampaign } = useFilters();
+  const { occasion, mode, isLoading: setupLoading } = useParticipationSetup();
+  const campaignId = apiCampaign?.id;
+
+  return useQuery({
+    queryKey: ["campaign", campaignId, "catalog-units", occasion?.id, mode, parentUnitId ?? "top"],
+    queryFn: async () =>
+      (
+        await participationApi.geography(campaignId!, {
+          polling_occasion_id: occasion?.id,
+          mode,
+          parent_unit_id: parentUnitId ?? undefined,
+        })
+      ).data.units ?? [],
+    enabled: !!campaignId && !setupLoading && enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** One catalog polling unit with any reports filed against it. */
+export interface CatalogPollingUnitRow {
+  id: string;
+  code: string;
+  name: string;
+  state: string;
+  lga: string;
+  ward: string;
+  /** Null in a catalog-only geography (no register loaded) — still a valid unit. */
+  registered: number | null;
+  reports: ParticipationReport[];
+  report: ParticipationReport | null;
+  anomalies: number;
+}
+
+/** The polling units of one ward, joined to the campaign's reports and anomalies. */
+export function usePollingUnitCatalog(
+  wardId: string | null,
+  place: { state: string; lga: string; ward: string },
+) {
+  const { apiCampaign } = useFilters();
+  const units = useCatalogUnits(wardId, !!wardId);
+  const reports = useParticipationReports(apiCampaign?.id);
+  const cases = useQualityCases(apiCampaign?.id);
+
+  const rows = useMemo<CatalogPollingUnitRow[]>(() => {
+    if (!wardId) return [];
+    const byUnit = new Map<string, ParticipationReport[]>();
+    for (const r of reports.data ?? []) {
+      if (!r.polling_unit_id) continue;
+      const list = byUnit.get(r.polling_unit_id) ?? [];
+      list.push(r);
+      byUnit.set(r.polling_unit_id, list);
+    }
+    const unitByReport = new Map((reports.data ?? []).map((r) => [r.id, r.polling_unit_id]));
+    const anomalies = new Map<string, number>();
+    for (const q of cases.data ?? []) {
+      if (q.status === "dismissed" || q.status === "resolved") continue;
+      const unit = unitByReport.get(q.report_id);
+      if (unit) anomalies.set(unit, (anomalies.get(unit) ?? 0) + 1);
+    }
+
+    // Every catalog record is kept, including those with no register total.
+    return (units.data ?? [])
+      .map((u) => {
+        const unitReports = byUnit.get(u.geographic_unit_id) ?? [];
+        return {
+          id: u.geographic_unit_id,
+          code: u.official_code,
+          name: u.name,
+          state: place.state,
+          lga: place.lga,
+          ward: place.ward,
+          registered: u.registered_total,
+          reports: unitReports,
+          report: bestReport(unitReports),
+          anomalies: anomalies.get(u.geographic_unit_id) ?? 0,
+        };
+      })
+      .sort((a, b) => a.code.localeCompare(b.code));
+  }, [wardId, units.data, reports.data, cases.data, place.state, place.lga, place.ward]);
+
+  return { rows, isLoading: !!wardId && units.isLoading, error: units.error, refetch: units.refetch };
 }
 
 /** Reviews and transitions move every participation figure, so refresh them all. */

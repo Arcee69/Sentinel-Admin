@@ -47,6 +47,7 @@ export function useSaveCampaign(organizationId: string | undefined) {
               slug: input.slug,
               geography_version_id: input.geographyVersionId,
               scope_unit_ids: input.scopeUnitIds,
+              link_eligible_agents: true,
             })
           ).data,
     // A 409 means someone else edited the campaign; reload so the retry starts from it.

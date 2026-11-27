@@ -156,19 +156,10 @@ export default function Operations() {
         title="Campaign Operations"
         subtitle={`Field execution control · ${scopeLabel}`}
         actions={
-          <>
-            <Button
-              variant="outline"
-              onClick={() => toast.info("Field reports are submitted by agents from the field app.")}
-            >
-              <ClipboardList className="h-4 w-4" />
-              Submit Report
-            </Button>
-            <Button variant="primary" onClick={() => setTaskOpen(true)} disabled={!canManage}>
-              <Plus className="h-4 w-4" />
-              New Task
-            </Button>
-          </>
+          <Button variant="primary" onClick={() => setTaskOpen(true)} disabled={!canManage}>
+            <Plus className="h-4 w-4" />
+            New Task
+          </Button>
         }
       />
 

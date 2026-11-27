@@ -92,6 +92,9 @@ export const API = {
     memberships: (o: string) => `/organizations/${o}/memberships`,
     agents: (o: string) => `/organizations/${o}/agents`,
     staffInvitations: (o: string) => `/organizations/${o}/staff-invitations`,
+    // CSV import (per-row locations). `/agent-invitations/bulk` is the JSON
+    // route that puts every agent in one ward, which this upload doesn't use.
+    agentInvitationsImport: (o: string) => `/organizations/${o}/agent-invitations/import`,
     campaigns: (o: string) => `/organizations/${o}/campaigns`,
     membership: (o: string, m: string) => `/organizations/${o}/memberships/${m}`,
   },
@@ -105,6 +108,7 @@ export const API = {
   },
 
   geography: {
+    versions: "/geography-versions",
     units: (version: string) => `/geography-versions/${version}/units`,
   },
 

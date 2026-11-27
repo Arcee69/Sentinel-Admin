@@ -93,3 +93,42 @@ export function useAgentDetail(campaignId: string | undefined, membershipId: str
     enabled: !!campaignId && !!membershipId,
   });
 }
+
+/** Upload limits set by the import endpoint. */
+export const BULK_INVITE_MAX_ROWS = 100;
+export const BULK_INVITE_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * How many agents an import created. The response shape isn't documented, so
+ * this reads the common count fields and falls back to the rows sent.
+ */
+function importedCount(data: unknown, fallback: number) {
+  if (Array.isArray(data)) return data.length;
+  if (data && typeof data === "object") {
+    const d = data as Record<string, unknown>;
+    for (const key of ["created_count", "imported_count", "invited_count", "created", "imported", "invited"]) {
+      const v = d[key];
+      if (typeof v === "number") return v;
+      if (Array.isArray(v)) return v.length;
+    }
+  }
+  return fallback;
+}
+
+/** Bulk agent upload: one CSV, invitations emailed by the backend. */
+export function useBulkInviteAgents(organizationId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      file: File;
+      geographyVersionId: string;
+      campaignId: string;
+      rowCount: number;
+    }) => {
+      const res = await organizationApi.importAgents(organizationId!, input);
+      return importedCount(res.data, input.rowCount);
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["organization", organizationId] }),
+  });
+}

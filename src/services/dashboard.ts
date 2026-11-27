@@ -28,6 +28,10 @@ export interface ParticipationSummary extends Provenance {
   geographic_unit_id: string | null;
   mode: ParticipationMode;
   eligible_polling_places: number;
+  /** Polling units in the imported geography catalog, register or not. */
+  catalog_polling_units?: number;
+  /** `catalog_only` while no register is loaded — a valid state, not an error. */
+  data_status?: string;
   /** Registered voters under the unit across the whole register. */
   registered_total: number | null;
   accredited_persons: ParticipationMetric;

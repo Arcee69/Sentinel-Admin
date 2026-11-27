@@ -106,6 +106,7 @@ export type IncidentStatus = "Open" | "Escalated" | "Resolved";
 export type AgentStatus = "active" | "idle" | "offline";
 
 export const AGENT_ROLES = [
+  "State Supervisor",
   "LGA Supervisor",
   "Ward Coordinator",
   "Field Agent",

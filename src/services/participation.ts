@@ -12,7 +12,9 @@ export interface ParticipationUnit {
   official_code: string;
   name: string;
   eligible_polling_places: number;
-  /** Registered voters under the unit across the whole register. */
+  /** Polling units in the imported geography catalog under this unit. */
+  catalog_polling_units?: number;
+  /** Registered voters under the unit across the whole register; null in a catalog-only geography. */
   registered_total: number | null;
   accredited_persons: ParticipationMetric;
   participating_persons: ParticipationMetric;
@@ -138,6 +140,7 @@ export const participationApi = {
   ) => getMethod<ParticipationSummary>(API.campaign.participationSummary(campaignId), query),
   geography: (
     campaignId: string,
+    // Without `parent_unit_id` the API returns the campaign's top-level states.
     query: { polling_occasion_id?: string; mode: ParticipationMode; parent_unit_id?: string },
   ) => getMethod<ParticipationGeography>(API.campaign.participationGeography(campaignId), query),
   ballots: (campaignId: string, query: { contest_round_id: string; mode: ParticipationMode }) =>
