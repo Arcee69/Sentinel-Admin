@@ -263,21 +263,8 @@ export default function Agents() {
         }
       />
 
-      <BulkUploadAgentsModal
-        open={bulkOpen}
-        onClose={() => setBulkOpen(false)}
-        onUploaded={(count) =>
-          toast.success(
-            count === 1 ? "Agent created successfully." : `${count} agents created successfully.`,
-            {
-              description:
-                count === 1
-                  ? "An email invite has been sent to the agent to access their account."
-                  : "Email invites have been sent to the agents to access their accounts.",
-            },
-          )
-        }
-      />
+      {/* The dialog toasts the API's outcome itself. */}
+      <BulkUploadAgentsModal open={bulkOpen} onClose={() => setBulkOpen(false)} />
     </>
   );
 }

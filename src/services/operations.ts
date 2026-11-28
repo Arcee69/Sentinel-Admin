@@ -74,6 +74,10 @@ export interface MediaEvidence {
   scan_state: string;
   review_state: string;
   review_reason: string | null;
+  /** True once the file can be viewed or downloaded. */
+  downloadable?: boolean;
+  /** Signed image URL (expires after 15 minutes); never built by hand. */
+  display_url?: string | null;
   created_at: string;
 }
 

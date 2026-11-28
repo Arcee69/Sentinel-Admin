@@ -5,12 +5,13 @@ import { Modal } from "./ui/Modal";
 import { Badge, type BadgeTone } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { InlineSpinner } from "./ui/AsyncState";
+import { EvidenceImage } from "./EvidenceImage";
 import { useCampaignMedia, useTasksQuery } from "../hooks/api/useOperations";
 import { usePeopleDirectory } from "../hooks/api/usePeople";
 import { useUnitLineage } from "../hooks/useUnitNames";
 import { METHOD_LABEL } from "../lib/tasks";
 import { formatCount, formatDateTime, humanize } from "../lib/format";
-import { evidenceStatus, fileSize } from "../lib/media";
+import { evidenceStatus, fileSize, isImageEvidence } from "../lib/media";
 import type { ReportType } from "../lib/data";
 import { saveBlob } from "../services/reports";
 import { errorMessage } from "../services/errors";
@@ -124,32 +125,37 @@ export function FieldReportDialog({
             <ul className="divide-y divide-border rounded-lg border border-border">
               {evidence.map((m) => {
                 const status = evidenceStatus(m);
+                const showImage =
+                  isImageEvidence(m) && (!!m.display_url || m.downloadable === true);
                 return (
-                  <li key={m.id} className="flex items-center gap-3 px-3 py-2.5">
-                    <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px]" title={m.original_filename}>
-                        {m.original_filename}
-                      </p>
-                      <p className="font-mono text-[10px] text-muted-foreground">
-                        {[m.media_type, fileSize(m.byte_size), m.review_reason]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
+                  <li key={m.id} className="px-3 py-2.5">
+                    <div className="flex items-center gap-3">
+                      <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px]" title={m.original_filename}>
+                          {m.original_filename}
+                        </p>
+                        <p className="font-mono text-[10px] text-muted-foreground">
+                          {[m.media_type, fileSize(m.byte_size), m.review_reason]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                      {status.ready ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => download(m)}
+                          disabled={downloading === m.id}
+                        >
+                          <Download className="h-3 w-3" />
+                          {downloading === m.id ? "Downloading…" : "Download"}
+                        </Button>
+                      ) : (
+                        <Badge tone={status.tone}>{status.label}</Badge>
+                      )}
                     </div>
-                    {status.ready ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => download(m)}
-                        disabled={downloading === m.id}
-                      >
-                        <Download className="h-3 w-3" />
-                        {downloading === m.id ? "Downloading…" : "Download"}
-                      </Button>
-                    ) : (
-                      <Badge tone={status.tone}>{status.label}</Badge>
-                    )}
+                    {showImage && <EvidenceImage media={m} className="mt-2.5" />}
                   </li>
                 );
               })}

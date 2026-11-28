@@ -4,8 +4,9 @@ import { Download, Eye, FileText, Paperclip } from "lucide-react";
 import { Modal } from "../ui/Modal";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { EvidenceImage } from "../EvidenceImage";
 import { formatDateTime, humanize } from "../../lib/format";
-import { evidenceStatus, fileSize } from "../../lib/media";
+import { evidenceStatus, fileSize, isImageEvidence } from "../../lib/media";
 import { observerStatus } from "../../lib/reports";
 import { saveBlob, type ObserverReport, type ObserverReportMedia } from "../../services/reports";
 import { operationsApi } from "../../services/operations";
@@ -104,32 +105,36 @@ export function ObserverReportDialog({
             <ul className="divide-y divide-border rounded-lg border border-border">
               {report.media.map((m) => {
                 const state = evidenceStatus(m);
+                const showImage = isImageEvidence(m) && (!!m.display_url || m.downloadable);
                 return (
-                  <li key={m.id} className="flex items-center gap-3 px-3 py-2.5">
-                    <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px]" title={m.original_filename}>
-                        {m.original_filename}
-                      </p>
-                      <p className="font-mono text-[10px] text-muted-foreground">
-                        {[m.media_type, fileSize(m.byte_size), humanize(m.slot)]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
+                  <li key={m.id} className="px-3 py-2.5">
+                    <div className="flex items-center gap-3">
+                      <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px]" title={m.original_filename}>
+                          {m.original_filename}
+                        </p>
+                        <p className="font-mono text-[10px] text-muted-foreground">
+                          {[m.media_type, fileSize(m.byte_size), humanize(m.slot)]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                      {m.downloadable ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => download(m)}
+                          disabled={downloading === m.id}
+                        >
+                          <Download className="h-3 w-3" />
+                          {downloading === m.id ? "Downloading…" : "Download"}
+                        </Button>
+                      ) : (
+                        <Badge tone={state.tone}>{state.ready ? "Unavailable" : state.label}</Badge>
+                      )}
                     </div>
-                    {m.downloadable ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => download(m)}
-                        disabled={downloading === m.id}
-                      >
-                        <Download className="h-3 w-3" />
-                        {downloading === m.id ? "Downloading…" : "Download"}
-                      </Button>
-                    ) : (
-                      <Badge tone={state.tone}>{state.ready ? "Unavailable" : state.label}</Badge>
-                    )}
+                    {showImage && <EvidenceImage media={m} className="mt-2.5" />}
                   </li>
                 );
               })}

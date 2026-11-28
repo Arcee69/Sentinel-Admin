@@ -33,6 +33,8 @@ export interface ObserverReportMedia {
   review_state: string;
   /** True once the file has passed its scan and review. */
   downloadable: boolean;
+  /** Signed image URL (expires after 15 minutes); never built by hand. */
+  display_url?: string | null;
 }
 
 /** One report an observer filed from the field app. */

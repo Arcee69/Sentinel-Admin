@@ -7,12 +7,25 @@ export function fileSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Evidence downloads only after a clean scan and an approving review. */
-export function evidenceStatus(m: { scan_state: string; review_state: string }): {
+/** Images can be shown inline in report dialogs. */
+export const isImageEvidence = (m: { media_type?: string | null }) =>
+  !!m.media_type?.startsWith("image/");
+
+/**
+ * Evidence downloads after a clean scan and an approving review. The API's
+ * `downloadable` flag settles it when present: images are now available as
+ * soon as they're uploaded, while PDFs and videos may still await a scan.
+ */
+export function evidenceStatus(m: {
+  scan_state: string;
+  review_state: string;
+  downloadable?: boolean;
+}): {
   label: string;
   tone: BadgeTone;
   ready: boolean;
 } {
+  if (m.downloadable === true) return { label: "Available", tone: "success", ready: true };
   if (m.review_state === "rejected") return { label: "Rejected", tone: "destructive", ready: false };
   if (m.scan_state === "pending") return { label: "Awaiting scan", tone: "muted", ready: false };
   if (m.scan_state !== "clean") {

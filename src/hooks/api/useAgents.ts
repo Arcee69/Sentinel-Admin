@@ -115,6 +115,40 @@ function importedCount(data: unknown, fallback: number) {
   return fallback;
 }
 
+/**
+ * Rows the import reports as not created, as readable lines. The response
+ * shape isn't documented, so this reads the common list fields.
+ */
+function rejectedRows(data: unknown): string[] {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return [];
+  const d = data as Record<string, unknown>;
+  for (const key of ["failed", "errors", "rejected", "skipped"]) {
+    const list = d[key];
+    if (!Array.isArray(list)) continue;
+    return list.map((item) => {
+      if (typeof item === "string") return item;
+      if (!item || typeof item !== "object") return String(item);
+      const r = item as Record<string, unknown>;
+      const line = r.line ?? r.row ?? r.row_number;
+      const who = r.email ?? r.name;
+      const why = r.message ?? r.reason ?? r.error ?? (Array.isArray(r.errors) ? r.errors.join("; ") : undefined);
+      return [line != null ? `Line ${line}` : "", who ? String(who) : "", why ? String(why) : ""]
+        .filter(Boolean)
+        .join(" · ");
+    });
+  }
+  return [];
+}
+
+export interface BulkInviteResult {
+  /** Agents created and invited. */
+  count: number;
+  /** The API's own message, if it sent one. */
+  message: string | null;
+  /** Rows the API reported as not created. */
+  rejected: string[];
+}
+
 /** Bulk agent upload: one CSV, invitations emailed by the backend. */
 export function useBulkInviteAgents(organizationId: string | undefined) {
   const queryClient = useQueryClient();
@@ -124,9 +158,14 @@ export function useBulkInviteAgents(organizationId: string | undefined) {
       geographyVersionId: string;
       campaignId: string;
       rowCount: number;
-    }) => {
+    }): Promise<BulkInviteResult> => {
       const res = await organizationApi.importAgents(organizationId!, input);
-      return importedCount(res.data, input.rowCount);
+      const rejected = rejectedRows(res.data);
+      return {
+        count: importedCount(res.data, input.rowCount - rejected.length),
+        message: res.message?.trim() || null,
+        rejected,
+      };
     },
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ["organization", organizationId] }),

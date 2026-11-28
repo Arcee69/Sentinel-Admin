@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   AlertCircle,
   CheckCircle2,
@@ -28,7 +29,29 @@ const PREVIEW_ROWS = 100;
 interface Props {
   open: boolean;
   onClose: () => void;
-  onUploaded: (count: number) => void;
+}
+
+/** Validation details as lines, for the toast and the inline list. */
+function detailLines(details: unknown, fieldErrors: Record<string, string>): string[] {
+  if (Array.isArray(details)) {
+    return details
+      .map((d) =>
+        typeof d === "string"
+          ? d
+          : d && typeof d === "object"
+            ? String((d as Record<string, unknown>).message ?? JSON.stringify(d))
+            : String(d),
+      )
+      .filter(Boolean);
+  }
+  return Object.values(fieldErrors);
+}
+
+/** A few lines for a toast description; the dialog lists the rest. */
+function toastDescription(lines: string[], max = 3) {
+  if (!lines.length) return undefined;
+  const shown = lines.slice(0, max).join(" ");
+  return lines.length > max ? `${shown} …and ${lines.length - max} more.` : shown;
 }
 
 /** Mounted only while open, so every opening starts from a clean slate. */
@@ -36,7 +59,7 @@ export function BulkUploadAgentsModal(props: Props) {
   return props.open ? <BulkUploadDialog {...props} /> : null;
 }
 
-function BulkUploadDialog({ open, onClose, onUploaded }: Props) {
+function BulkUploadDialog({ open, onClose }: Props) {
   const { apiCampaign, stateUnits } = useFilters();
   const { activeOrganization } = useAuth();
   const upload = useBulkInviteAgents(activeOrganization?.organization.id);
@@ -104,20 +127,48 @@ function BulkUploadDialog({ open, onClose, onUploaded }: Props) {
     if (!canSubmit || !file) return;
     setSubmitError(null);
     try {
-      const count = await upload.mutateAsync({
+      const { count, message, rejected } = await upload.mutateAsync({
         file,
         // Agents' home units are matched within the active campaign's geography.
         geographyVersionId: apiCampaign!.geography_version_id,
         campaignId: apiCampaign!.id,
         rowCount: rows.length,
       });
-      onUploaded(count);
-      onClose();
+
+      if (count > 0) {
+        toast.success(
+          message ??
+            (count === 1 ? "Agent created successfully." : `${count} agents created successfully.`),
+          {
+            description:
+              count === 1
+                ? "An email invite has been sent to the agent to access their account."
+                : `Email invites have been sent to ${count} agents to access their accounts.`,
+          },
+        );
+      }
+
+      if (!rejected.length) {
+        onClose();
+        return;
+      }
+
+      // Some rows weren't created: keep the dialog open with them listed.
+      const summary = `${rejected.length} of ${rows.length} agents weren't created.`;
+      toast.error(count > 0 ? summary : (message ?? summary), {
+        description: toastDescription(rejected),
+      });
+      setSubmitError({
+        message: `${summary} Fix these rows and upload them again.`,
+        details: rejected,
+      });
     } catch (err) {
       const e = toApiError(err);
       // Row-level problems (e.g. a name that doesn't match a place) come back
       // as validation details; list them so the admin can fix the file.
-      setSubmitError({ message: errorMessage(e), details: Object.values(e.fieldErrors) });
+      const details = detailLines(e.details, e.fieldErrors);
+      toast.error(errorMessage(e), { description: toastDescription(details) });
+      setSubmitError({ message: errorMessage(e), details });
     }
   }
 
