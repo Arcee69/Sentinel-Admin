@@ -133,15 +133,27 @@ export default function Communications() {
       return;
     }
 
+    // Step 1: create the broadcast. This only saves a draft.
     let draft: Broadcast;
     try {
-      draft = await create.mutateAsync({
-        channel: CHANNEL_CODE[channel],
-        body: body.trim(),
-        title: isInApp ? title.trim() : undefined,
-        audience_segment: AUDIENCE_CODE[audience],
-        target_state_id: stateId || undefined,
-      });
+      draft = await create.mutateAsync(
+        isInApp
+          ? {
+              // In-app notices go to the campaign's agents: title, body and
+              // channel, optionally narrowed to one state. Voter audience
+              // segments don't apply to them.
+              channel: "in_app",
+              title: title.trim(),
+              body: body.trim(),
+              target_state_id: stateId || undefined,
+            }
+          : {
+              channel: CHANNEL_CODE[channel],
+              body: body.trim(),
+              audience_segment: AUDIENCE_CODE[audience],
+              target_state_id: stateId || undefined,
+            },
+      );
     } catch (err) {
       const e = toApiError(err);
       const placed = Object.fromEntries(
@@ -150,31 +162,48 @@ export default function Communications() {
           .map(([k, msg]) => [FIELD_FOR[k], msg]),
       );
       if (e.isValidation && Object.keys(placed).length) setErrors(placed);
-      else toast.error(errorMessage(e));
+      const details = Object.values(e.fieldErrors).join(" ");
+      toast.error(errorMessage(e), details ? { description: details } : undefined);
       return;
     }
 
-    const target = `${channel} · ${audience} · ${stateId ? unitName(stateId) : "All"}`;
+    const where = stateId ? (unitName(stateId) ?? "the selected state") : "all states";
     if (!isInApp) {
       // External delivery is blocked until a provider is configured.
-      toast.success(`Draft saved for ${target}. Not sent: ${channel} provider isn't configured.`);
+      toast.success(`Draft saved for ${channel} · ${audience} · ${where}.`, {
+        description: `Not sent: the ${channel} provider isn't configured.`,
+      });
       setBody("");
       return;
     }
 
+    // Step 2: publish the draft, which is what delivers it to agents.
     try {
-      await publish.mutateAsync(draft.id);
-      toast.success(`Published to ${target}`);
+      const published = await publish.mutateAsync(draft.id);
       setTitle("");
       setBody("");
+      if (published.status && published.status !== "published") {
+        toast.warning(`Message saved, but the API reports it as "${published.status}".`, {
+          description: "Agents only see it once it's published. Use Publish in the list to retry.",
+        });
+        return;
+      }
+      toast.success("Message published.", {
+        description: `Agents in ${where} will see "${draft.title ?? title.trim()}" in the app.`,
+      });
     } catch (err) {
-      toast.error(`Saved as a draft but not published: ${errorMessage(err)}`);
+      toast.error("Saved as a draft but not published.", {
+        description: `${errorMessage(err)} Use Publish in the list to retry.`,
+      });
     }
   }
 
   function publishDraft(b: Broadcast) {
     publish.mutate(b.id, {
-      onSuccess: () => toast.success(`Published "${b.title ?? "notice"}"`),
+      onSuccess: () =>
+        toast.success(`Published "${b.title ?? "notice"}".`, {
+          description: "Agents will see it in the app.",
+        }),
       onError: (err) => toast.error(errorMessage(err)),
     });
   }
@@ -238,21 +267,24 @@ export default function Communications() {
                 )}
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="audience">Audience</Label>
-                  <Select
-                    id="audience"
-                    className="w-full"
-                    value={audience}
-                    onChange={(e) => setAudience(e.target.value as Audience)}
-                  >
-                    {AUDIENCES.map((a) => (
-                      <option key={a}>{a}</option>
-                    ))}
-                  </Select>
-                  {errors.audience && <FieldError message={errors.audience} />}
-                </div>
+              <div className={isInApp ? "grid gap-3" : "grid gap-3 sm:grid-cols-2"}>
+                {/* Voter segments only apply to external channels; in-app goes to agents. */}
+                {!isInApp && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="audience">Audience</Label>
+                    <Select
+                      id="audience"
+                      className="w-full"
+                      value={audience}
+                      onChange={(e) => setAudience(e.target.value as Audience)}
+                    >
+                      {AUDIENCES.map((a) => (
+                        <option key={a}>{a}</option>
+                      ))}
+                    </Select>
+                    {errors.audience && <FieldError message={errors.audience} />}
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor="state">State</Label>
                   <Select
@@ -268,7 +300,17 @@ export default function Communications() {
                       </option>
                     ))}
                   </Select>
-                  {errors.state && <FieldError message={errors.state} />}
+                  {errors.state ? (
+                    <FieldError message={errors.state} />
+                  ) : (
+                    isInApp && (
+                      <p className="text-[10px] text-muted-foreground">
+                        {stateId
+                          ? "Only agents in this state receive the message."
+                          : "Every agent in this campaign receives the message."}
+                      </p>
+                    )
+                  )}
                 </div>
               </div>
 
@@ -328,6 +370,11 @@ export default function Communications() {
                 )}
                 {isInApp ? "Dispatch Campaign" : "Save Draft"}
               </Button>
+              {!canManage && (
+                <p className="text-center text-[10px] text-muted-foreground">
+                  Your role can't send messages in this campaign.
+                </p>
+              )}
             </div>
           </Panel>
 
