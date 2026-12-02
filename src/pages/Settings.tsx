@@ -4,7 +4,6 @@ import { PageHeader } from "../components/ui/PageHeader";
 import { Panel } from "../components/ui/Panel";
 import { Toggle } from "../components/ui/Toggle";
 import { CampaignSetup } from "../components/settings/CampaignSetup";
-import { PermissionSimulator } from "../components/settings/PermissionSimulator";
 import { UsersPanel } from "../components/settings/UsersPanel";
 import { PERMISSIONS, ROLE_LABELS } from "../lib/data";
 import { useAuth } from "../context/AuthContext";
@@ -119,11 +118,8 @@ export default function SettingsPage() {
           </div>
         </Panel>
 
-        {isAdmin && (
-          <div className="min-w-0 lg:col-span-12">
-            <PermissionSimulator campaigns={campaigns} />
-          </div>
-        )}
+        {/* Permission Simulator hidden for now; the component is kept in
+            components/settings/PermissionSimulator.tsx to restore later. */}
 
         {isAdmin && (
           <div className="min-w-0 lg:col-span-12">

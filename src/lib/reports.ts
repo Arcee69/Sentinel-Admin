@@ -28,6 +28,7 @@ export interface WeeklyRow {
   reach: number;
   fieldReports: number;
   pollingReports: number;
+  observerReports: number;
 }
 
 /**
@@ -43,7 +44,14 @@ export function weeklyActivity(
   const start = new Date(`${from}T00:00:00`).getTime();
   const rows: WeeklyRow[] = Array.from({ length: weeks }, (_, i) => {
     const day = isoDay(new Date(start + i * 7 * DAY_MS));
-    return { start: day, label: shortDay(day), reach: 0, fieldReports: 0, pollingReports: 0 };
+    return {
+      start: day,
+      label: shortDay(day),
+      reach: 0,
+      fieldReports: 0,
+      pollingReports: 0,
+      observerReports: 0,
+    };
   });
   const bucket = (day: string) => {
     const i = Math.floor((new Date(`${day}T00:00:00`).getTime() - start) / (7 * DAY_MS));
@@ -58,6 +66,10 @@ export function weeklyActivity(
   for (const d of analytics?.daily_polling_reports ?? []) {
     const row = bucket(d.day);
     if (row) row.pollingReports += d.total;
+  }
+  for (const d of analytics?.daily_observer_reports ?? []) {
+    const row = bucket(d.day);
+    if (row) row.observerReports += d.total;
   }
   return rows;
 }

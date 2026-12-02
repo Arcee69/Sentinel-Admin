@@ -17,7 +17,11 @@ import {
   rollUpStats,
   toLevelSummary,
 } from "../../lib/participationApi";
-import type { LevelSummary } from "../../lib/participation";
+import {
+  accreditationRateOf,
+  participationRateOf,
+  type LevelSummary,
+} from "../../lib/participation";
 
 /** Participation figures move on polling day; the summaries refresh this often. */
 const LIVE_REFRESH = 60_000;
@@ -378,6 +382,30 @@ export function useCatalogUnits(parentUnitId: string | null, enabled = true) {
   });
 }
 
+/**
+ * The polling units of one ward with the figures agents reported in the field.
+ * Per the backend, field-report figures are read in verified mode and without
+ * a polling occasion (sending one would hide reports not tied to an occasion).
+ */
+export function useWardPollingUnits(wardId: string | null) {
+  const { apiCampaign } = useFilters();
+  const campaignId = apiCampaign?.id;
+  return useQuery({
+    queryKey: ["campaign", campaignId, "ward-polling-units", wardId, "verified"],
+    queryFn: async () =>
+      (
+        await participationApi.geography(campaignId!, {
+          mode: "verified",
+          parent_unit_id: wardId!,
+        })
+      ).data.units ?? [],
+    enabled: !!campaignId && !!wardId,
+    // Agents keep filing while the ward is open.
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+}
+
 /** One catalog polling unit with any reports filed against it. */
 export interface CatalogPollingUnitRow {
   id: string;
@@ -388,6 +416,19 @@ export interface CatalogPollingUnitRow {
   ward: string;
   /** Null in a catalog-only geography (no register loaded) — still a valid unit. */
   registered: number | null;
+  /** From the unit's aggregates (`accredited_persons.count`). */
+  accredited: number | null;
+  /** From the unit's aggregates (`participating_persons.count`). */
+  participating: number | null;
+  accreditationRate: number | null;
+  turnoutRate: number | null;
+  /** Operating status agents reported, e.g. "opened"; null when none. */
+  operatingStatus: string | null;
+  fieldReportCount: number;
+  /** True when at least one field report was filed against the unit. */
+  hasReport: boolean;
+  reportSource: string | null;
+  /** Polling (result) reports, which the back office verifies here. */
   reports: ParticipationReport[];
   report: ParticipationReport | null;
   anomalies: number;
@@ -399,7 +440,7 @@ export function usePollingUnitCatalog(
   place: { state: string; lga: string; ward: string },
 ) {
   const { apiCampaign } = useFilters();
-  const units = useCatalogUnits(wardId, !!wardId);
+  const units = useWardPollingUnits(wardId);
   const reports = useParticipationReports(apiCampaign?.id);
   const cases = useQualityCases(apiCampaign?.id);
 
@@ -424,6 +465,15 @@ export function usePollingUnitCatalog(
     return (units.data ?? [])
       .map((u) => {
         const unitReports = byUnit.get(u.geographic_unit_id) ?? [];
+        const report = bestReport(unitReports);
+        // The unit's aggregates carry the agents' figures; a polling report's
+        // own numbers only fill in if the aggregate has none.
+        const accredited =
+          u.accredited_persons?.count ?? report?.participation?.accredited_persons ?? null;
+        const participating =
+          u.participating_persons?.count ?? report?.participation?.participating_persons ?? null;
+        const registered = u.registered_total;
+        const fieldReportCount = u.field_report_count ?? 0;
         return {
           id: u.geographic_unit_id,
           code: u.official_code,
@@ -431,9 +481,23 @@ export function usePollingUnitCatalog(
           state: place.state,
           lga: place.lga,
           ward: place.ward,
-          registered: u.registered_total,
+          registered,
+          accredited,
+          participating,
+          accreditationRate:
+            u.accredited_persons?.rate_percent ??
+            (registered && accredited != null ? accreditationRateOf(accredited, registered) : null),
+          turnoutRate:
+            u.participating_persons?.rate_percent ??
+            (registered && participating != null
+              ? participationRateOf(participating, registered)
+              : null),
+          operatingStatus: u.operating_status ?? null,
+          fieldReportCount,
+          hasReport: fieldReportCount > 0,
+          reportSource: u.report_source ?? null,
           reports: unitReports,
-          report: bestReport(unitReports),
+          report,
           anomalies: anomalies.get(u.geographic_unit_id) ?? 0,
         };
       })

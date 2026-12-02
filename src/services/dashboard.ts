@@ -112,6 +112,8 @@ export interface CampaignAnalytics extends Provenance {
   field_activity_by_state: StateFieldActivity[];
   daily_field_reports: { day: string; total: number; declared_people_reached: string }[];
   daily_polling_reports: { day: string; total: number }[];
+  /** Observer reports by the day they were submitted. */
+  daily_observer_reports?: { day: string; total: number }[];
   daily_sentiment_observations: unknown[];
 }
 

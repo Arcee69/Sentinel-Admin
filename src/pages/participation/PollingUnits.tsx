@@ -15,17 +15,22 @@ import {
   useReviewReport,
   type CatalogPollingUnitRow,
 } from "../../hooks/api/useParticipation";
-import {
-  accreditationRateOf,
-  formatCount,
-  formatPercent,
-  formatRelative,
-  participationRateOf,
-} from "../../lib/participation";
+import { formatCount, formatPercent, formatRelative } from "../../lib/participation";
+import { humanize } from "../../lib/format";
 import { errorMessage, toApiError } from "../../services/errors";
 import type { ParticipationReport, ReviewAction } from "../../services/participation";
+import type { PillTone } from "../../components/participation/Tags";
 
 const ROW_LIMIT = 300;
+
+/** Colour for the operating status agents report; unknown values stay neutral. */
+function operatingTone(status: string): PillTone {
+  const s = status.toLowerCase();
+  if (/(not_open|closed_early|cancel|suspend|disrupt|violen|abandon)/.test(s)) return "destructive";
+  if (/(delay|late|pending|partial)/.test(s)) return "warning";
+  if (/(open|operat|active|ongoing|closed|complete)/.test(s)) return "success";
+  return "primary";
+}
 
 const LEVEL_LABEL = { state: "State", lga: "LGA", ward: "Ward" } as const;
 
@@ -203,8 +208,6 @@ export default function PollingUnits() {
               <tbody>
                 {rows.slice(0, ROW_LIMIT).map((row) => {
                   const report = row.report;
-                  const accredited = report?.participation?.accredited_persons ?? null;
-                  const participating = report?.participation?.participating_persons ?? null;
                   const duplicates = row.reports.filter((r) => r.review_state !== "rejected").length > 1;
                   const state = report?.review_state;
                   return (
@@ -224,41 +227,61 @@ export default function PollingUnits() {
                           </div>
                         )}
                       </td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{formatCount(accredited)}</td>
                       <td className="py-2 pr-3 text-right tabular-nums">
-                        {formatCount(participating)}
+                        {formatCount(row.accredited)}
                       </td>
                       <td className="py-2 pr-3 text-right tabular-nums">
-                        {row.registered == null
-                          ? "—"
-                          : formatPercent(accreditationRateOf(accredited ?? 0, row.registered))}
+                        {formatCount(row.participating)}
                       </td>
                       <td className="py-2 pr-3 text-right tabular-nums">
-                        {row.registered == null
-                          ? "—"
-                          : formatPercent(participationRateOf(participating ?? 0, row.registered))}
+                        {formatPercent(row.accreditationRate)}
+                      </td>
+                      <td className="py-2 pr-3 text-right tabular-nums">
+                        {formatPercent(row.turnoutRate)}
                       </td>
                       <td className="py-2 pr-3">
                         <div className="flex flex-wrap gap-1">
-                          <StatusPill
-                            value={report ? state : "no report"}
-                            tone={
-                              !report
-                                ? "muted"
-                                : state === "verified"
+                          {row.operatingStatus && (
+                            <StatusPill
+                              value={row.operatingStatus}
+                              tone={operatingTone(row.operatingStatus)}
+                            />
+                          )}
+                          {/* Result reports keep their review state for the actions. */}
+                          {report && (
+                            <StatusPill
+                              value={state}
+                              tone={
+                                state === "verified"
                                   ? "primary"
                                   : state === "rejected" || state === "revoked"
                                     ? "destructive"
                                     : "warning"
-                            }
-                          />
+                              }
+                            />
+                          )}
+                          {!row.operatingStatus && !report && (
+                            <StatusPill
+                              value={row.hasReport ? "reported" : "no report"}
+                              tone={row.hasReport ? "success" : "muted"}
+                            />
+                          )}
                           {duplicates && <StatusPill value="duplicate" tone="warning" />}
                           {row.anomalies > 0 && (
                             <StatusPill value={`${row.anomalies} anomaly`} tone="destructive" />
                           )}
                         </div>
                         <p className="mt-0.5 text-[11px] text-muted-foreground">
-                          {report ? formatRelative(report.received_at) : "awaiting report"}
+                          {row.hasReport
+                            ? [
+                                `${formatCount(row.fieldReportCount)} field report${row.fieldReportCount === 1 ? "" : "s"}`,
+                                row.reportSource ? humanize(row.reportSource) : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")
+                            : report
+                              ? formatRelative(report.received_at)
+                              : "awaiting report"}
                         </p>
                       </td>
                       <td className="py-2 pr-3">

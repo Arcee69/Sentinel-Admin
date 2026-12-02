@@ -80,6 +80,14 @@ export default function Reports() {
       values: weekly.map((w) => w.pollingReports),
       format: (n) => n.toLocaleString(),
     },
+    {
+      key: "observer",
+      label: "Observer reports",
+      unit: "count",
+      color: "var(--color-chart-4)",
+      values: weekly.map((w) => w.observerReports),
+      format: (n) => n.toLocaleString(),
+    },
   ];
 
   const sentiment = useMemo(() => dailyNetSentiment(sentimentQuery.data), [sentimentQuery.data]);
@@ -171,7 +179,7 @@ export default function Reports() {
 
       <Panel
         title="Engagement Trends"
-        subtitle={`Reach · Field reports · Polling reports (${WEEKS} weeks)`}
+        subtitle={`Reach · Field · Polling · Observer reports (${WEEKS} weeks)`}
         icon={<LineChart className="h-4 w-4" />}
         action={
           <button
@@ -191,9 +199,9 @@ export default function Reports() {
         )}
 
         <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-          Each measure keeps its own panel and scale — reach and report counts are not comparable
-          on a shared axis. Hover to read the same week across all three. Reach is what agents
-          declared and may count repeat contacts.
+          Each measure keeps its own panel and scale, starting at zero, so read the top tick
+          before comparing heights. Hover to read the same week across all four. Reach is what
+          agents declared and may count repeat contacts.
         </p>
 
         {showTable && (
@@ -205,6 +213,7 @@ export default function Reports() {
                   <th className="px-3 py-2 text-right font-medium">Reach</th>
                   <th className="px-3 py-2 text-right font-medium">Field reports</th>
                   <th className="px-3 py-2 text-right font-medium">Polling reports</th>
+                  <th className="px-3 py-2 text-right font-medium">Observer reports</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border font-mono tabular-nums">
@@ -214,6 +223,7 @@ export default function Reports() {
                     <td className="px-3 py-1.5 text-right">{d.reach.toLocaleString()}</td>
                     <td className="px-3 py-1.5 text-right">{d.fieldReports.toLocaleString()}</td>
                     <td className="px-3 py-1.5 text-right">{d.pollingReports.toLocaleString()}</td>
+                    <td className="px-3 py-1.5 text-right">{d.observerReports.toLocaleString()}</td>
                   </tr>
                 ))}
               </tbody>

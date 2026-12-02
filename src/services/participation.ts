@@ -18,6 +18,12 @@ export interface ParticipationUnit {
   registered_total: number | null;
   accredited_persons: ParticipationMetric;
   participating_persons: ParticipationMetric;
+  /** Polling units only: operating status from agents' field reports, e.g. "opened". */
+  operating_status?: string | null;
+  /** Polling units only: agent field reports filed against the unit. */
+  field_report_count?: number;
+  /** Polling units only: where the unit's figures come from. */
+  report_source?: string | null;
 }
 
 export interface ParticipationGeography {
