@@ -43,10 +43,10 @@ function windows(days: number) {
   };
 }
 
-function NoObservations() {
+function NoSignals() {
   return (
     <p className="py-8 text-center text-xs text-muted-foreground">
-      No recorded observations in this window.
+      No intelligence recorded in this window.
     </p>
   );
 }
@@ -77,6 +77,7 @@ export default function Intelligence() {
   const keyIssues = issueScores(summary);
   const influencers = influencerRows(summary);
   const segmentMax = Math.max(40, ...voterSegments.map((s) => s.share));
+  const sources = summary?.report_sources;
 
   const body = (content: ReactNode, isEmpty: boolean, rows = 3) =>
     summaryQuery.isLoading ? (
@@ -84,7 +85,7 @@ export default function Intelligence() {
     ) : summaryQuery.isError ? (
       <ErrorState error={summaryQuery.error} onRetry={() => summaryQuery.refetch()} />
     ) : isEmpty ? (
-      <NoObservations />
+      <NoSignals />
     ) : (
       content
     );
@@ -138,6 +139,22 @@ export default function Intelligence() {
           Pulse syncing
         </Badge>
       </div>
+
+      {sources && (
+        <p className="-mt-2 text-[11px] text-muted-foreground">
+          Drawn from reviewed observations and signals in{" "}
+          <span className="font-medium text-foreground">
+            {sources.field_report.toLocaleString()} field report
+            {sources.field_report === 1 ? "" : "s"}
+          </span>{" "}
+          and{" "}
+          <span className="font-medium text-foreground">
+            {sources.observer_report.toLocaleString()} observer report
+            {sources.observer_report === 1 ? "" : "s"}
+          </span>{" "}
+          in this window.
+        </p>
+      )}
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Panel
@@ -277,28 +294,28 @@ export default function Intelligence() {
           ) : summaryQuery.isError ? (
             <ErrorState error={summaryQuery.error} onRetry={() => summaryQuery.refetch()} />
           ) : influencers.length === 0 ? (
-            <NoObservations />
+            <NoSignals />
           ) : (
             <ul className="divide-y divide-border">
               {influencers.map((p) => (
                 <li
-                  key={p.name}
+                  key={p.key}
                   className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-secondary/40 sm:px-5"
                 >
                   <Avatar initials={p.initials} tone={p.relative >= 88 ? "accent" : "primary"} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-semibold">{p.name}</p>
                     <p className="truncate text-[11px] text-muted-foreground">
-                      {p.observations} observation{p.observations === 1 ? "" : "s"} ·{" "}
-                      {scopeLabel}
+                      {p.records} record{p.records === 1 ? "" : "s"} · {p.ward ?? scopeLabel}
                     </p>
                   </div>
                   <div className="w-24 shrink-0 text-right">
+                    {/* Report signals carry no sample, so fall back to the record count. */}
                     <span className="font-mono text-sm font-semibold tabular-nums">
-                      {p.sample.toLocaleString()}
+                      {(p.sample || p.records).toLocaleString()}
                     </span>
                     <span className="ml-1 text-[10px] uppercase tracking-wider text-muted-foreground">
-                      sampled
+                      {p.sample ? "sampled" : "records"}
                     </span>
                     <Meter
                       value={p.relative}

@@ -252,7 +252,7 @@ export default function Reports() {
             <ErrorState error={sentimentQuery.error} onRetry={() => sentimentQuery.refetch()} />
           ) : sentiment.length < 2 ? (
             <p className="py-8 text-center text-xs text-muted-foreground">
-              Not enough recorded observations in the last {SENTIMENT_DAYS} days to draw a trend.
+              Not enough recorded intelligence in the last {SENTIMENT_DAYS} days to draw a trend.
             </p>
           ) : (
             <SparkArea

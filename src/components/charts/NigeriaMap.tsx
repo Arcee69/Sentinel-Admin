@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { NG_STATE_SHAPES, NG_VIEWBOX } from "../../lib/nigeriaGeo";
 import { LGAS_BY_STATE, type StateActivity } from "../../lib/data";
 import { cn } from "../../lib/cn";
+import { CountryOutline } from "./CountryOutline";
 
 /**
  * Sequential ramp — one hue (43, brand orange), monotonic dim→bright.
@@ -58,12 +59,15 @@ export function NigeriaMap({
     [states],
   );
 
-  /** Shapes to draw as dim backdrop — everything in context but not in scope. */
+  /**
+   * States drawn as a plain backdrop: everything with no data in scope. With
+   * no `contextStates` that is every other state, so an empty map still shows
+   * the whole country rather than an empty box.
+   */
   const outOfScope = useMemo(() => {
-    if (!contextStates?.length) return [];
     const scoped = new Set(states.map((s) => s.code));
-    const context = new Set(contextStates.map((s) => s.code));
-    return NG_STATE_SHAPES.filter((sh) => context.has(sh.id) && !scoped.has(sh.id));
+    const context = contextStates?.length ? new Set(contextStates.map((s) => s.code)) : null;
+    return NG_STATE_SHAPES.filter((sh) => !scoped.has(sh.id) && (!context || context.has(sh.id)));
   }, [states, contextStates]);
 
   function handleMove(e: React.MouseEvent) {
@@ -96,15 +100,16 @@ export function NigeriaMap({
 
           <ellipse cx="500" cy="480" rx="480" ry="360" fill={`url(#${gradId}-glow)`} />
 
-          {/* Out-of-scope states: shape only, no data encoding. */}
+          {/* States without data: shape only, no data encoding. Lighter
+              borders than the shaded states so each one still reads. */}
           {outOfScope.length > 0 && (
             <g pointerEvents="none">
               {outOfScope.map((shape) => (
                 <path
                   key={`ctx-${shape.id}`}
                   d={shape.d}
-                  fill="oklch(24% 0.02 252)"
-                  stroke="oklch(16% 0.025 250 / 0.9)"
+                  fill="oklch(26% 0.028 252)"
+                  stroke="oklch(40% 0.03 252 / 0.8)"
                   strokeWidth="1"
                   strokeLinejoin="round"
                 />
@@ -147,6 +152,9 @@ export function NigeriaMap({
               );
             })}
           </g>
+
+          {/* National border, so the country is visible even with no data. */}
+          <CountryOutline />
 
           {/* Codes for the larger states; small ones would collide, and the
               hover card names every state anyway. */}

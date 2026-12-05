@@ -12,6 +12,7 @@ import { useLevelRows, useNationalSummary } from "../../hooks/api/useParticipati
 import { stateKey } from "../../lib/stateShapes";
 import { cn } from "../../lib/cn";
 import { NG_STATE_SHAPES, NG_VIEWBOX } from "../../lib/nigeriaGeo";
+import { CountryOutline } from "../../components/charts/CountryOutline";
 import { STATE_ACTIVITY } from "../../lib/states";
 import {
   formatCount,
@@ -155,6 +156,7 @@ function Choropleth({
               />
             );
           })}
+          <CountryOutline />
         </svg>
 
         {hoveredName && (

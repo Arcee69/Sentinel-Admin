@@ -237,7 +237,7 @@ export default function Dashboard() {
       caption: sentimentNow.data
         ? sentiment
           ? `Net ${sentiment.net >= 50 ? "positive" : "negative"} · ${SENTIMENT_DAYS}d window`
-          : "No recorded observations yet"
+          : "No intelligence recorded yet"
         : undefined,
       tone: "info",
     },

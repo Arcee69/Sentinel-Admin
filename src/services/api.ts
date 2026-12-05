@@ -37,7 +37,6 @@ export const API = {
     incidents: (c: string) => `/campaigns/${c}/incidents`,
     pollingReports: (c: string) => `/campaigns/${c}/polling-reports`,
     intelligenceSummary: (c: string) => `/campaigns/${c}/intelligence/summary`,
-    intelligenceObservations: (c: string) => `/campaigns/${c}/intelligence/observations`,
     participationSummary: (c: string) => `/campaigns/${c}/participation/summary`,
     participationGeography: (c: string) => `/campaigns/${c}/participation/geography`,
     participationHistory: (c: string) => `/campaigns/${c}/participation/history`,

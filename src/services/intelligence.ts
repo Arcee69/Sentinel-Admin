@@ -1,9 +1,13 @@
 import { API } from "./api";
-import { getAllPages, getMethod } from "./requests";
+import { getMethod } from "./requests";
 
 export type SentimentCode = "positive" | "neutral" | "negative" | "mixed" | (string & {});
 
-/** A label with how often it was observed; sample sizes may overlap. */
+/**
+ * A label with how many records mention it. Records are reviewed
+ * observations and signals matched in agents' field and observer reports;
+ * report signals may carry no sample size. Counts may overlap.
+ */
 export interface ObservedLabel {
   label: string;
   observation_count: number;
@@ -24,34 +28,34 @@ export interface IntelligenceSummary {
   audience_segments: ObservedLabel[];
   key_issues: ObservedLabel[];
   influencers: ObservedLabel[];
+  /**
+   * Influencers broken down by ward. The item shape is unconfirmed (every
+   * campaign returned an empty list when this was written), so the ward
+   * fields are read defensively.
+   */
+  ward_influencers?: WardInfluencer[];
   trend: { day: string; sentiment: SentimentCode; observation_count: number }[];
+  /** How many agent reports contributed signals in the window. */
+  report_sources?: { field_report: number; observer_report: number };
+  /** Paged list of the reports behind the signals, with the same filters. */
+  report_sources_url?: string;
 }
 
-export interface IntelligenceObservation {
-  id: string;
-  organization_id: string;
-  campaign_id: string;
-  reference_source_id: string;
-  geographic_unit_id: string | null;
-  created_by_membership_id: string;
-  observed_on: string;
-  channel: string;
-  sentiment: SentimentCode;
-  audience_segment: string | null;
-  issue: string | null;
-  influencer: string | null;
-  sample_size: number;
-  methodology: string;
-  created_at: string;
-  updated_at: string;
+export interface WardInfluencer extends Partial<ObservedLabel> {
+  ward_id?: string | null;
+  ward_name?: string | null;
+  geographic_unit_id?: string | null;
+  geographic_unit_name?: string | null;
 }
 
+/**
+ * The summary is the single source for intelligence: it folds in reviewed
+ * observations and report signals, so there is no separate observations call.
+ */
 export const intelligenceApi = {
   /** `from`/`to` are `YYYY-MM-DD`; `geographic_unit_id` narrows to a subtree. */
   summary: (
     campaignId: string,
     query: { from: string; to: string; geographic_unit_id?: string },
   ) => getMethod<IntelligenceSummary>(API.campaign.intelligenceSummary(campaignId), query),
-  observations: (campaignId: string) =>
-    getAllPages<IntelligenceObservation>(API.campaign.intelligenceObservations(campaignId)),
 };
